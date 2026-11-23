@@ -1,7 +1,7 @@
 use aiken/builtin.{length_of_bytearray}
 use aiken/collection/list
 use cardano/address.{Address, VerificationKey}
-use cardano/assets.{Value, lovelace_of, merge, zero}
+use cardano/assets.{PolicyId, Value, lovelace_of, merge, policies, zero}
 use cardano/transaction.{Input, Output}
 use constant/typev2.{NodeState}
 use constant/value.{proceed_fee}
@@ -84,4 +84,18 @@ pub fn any_input_from(inputs: List<Input>, address: ByteArray) -> Bool {
       input.output.address.payment_credential == VerificationKey(address)
     },
   )
+}
+
+pub fn input_with_policy(inputs: List<Input>, policy: PolicyId) -> Option<Input> {
+  list.find(
+    inputs,
+    fn(input) { list.has(policies(input.output.value), policy) },
+  )
+}
+
+pub fn output_with_policy(
+  outputs: List<Output>,
+  policy: PolicyId,
+) -> Option<Output> {
+  list.find(outputs, fn(output) { list.has(policies(output.value), policy) })
 }

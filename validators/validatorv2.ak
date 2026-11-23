@@ -1,6 +1,6 @@
 use aiken/collection/dict
 use aiken/collection/list
-// use aiken/crypto.{Blake2b_224, DataHash}
+use cardano/address.{Script, VerificationKey}
 use cardano/assets.{PolicyId, policies}
 use cardano/transaction.{InlineDatum, OutputReference, Transaction, find_input}
 use constant/typev2.{
@@ -9,12 +9,10 @@ use constant/typev2.{
 }
 use constant/value.{proceed_fee}
 use helper/helper.{
-  any_input_from, any_payment_to, is_next_task_valid, is_valid_ipfs_cid,
-  is_valid_proceed_transition,
+  any_input_from, any_payment_to, input_with_policy, is_next_task_valid,
+  is_valid_ipfs_cid, is_valid_proceed_transition, output_with_policy,
 }
 use vodka_extra_signatories.{all_key_signed}
-use vodka_inputs.{inputs_at}
-use vodka_outputs.{outputs_at}
 
 validator enact_bpmn {
   spend(
@@ -27,16 +25,18 @@ validator enact_bpmn {
     let Transaction { inputs, outputs, extra_signatories, .. } = self
     // get the transaction data and store it in inputs, outputs, extra_signatories
     expect Some(own_input) = find_input(inputs, utxo)
+
+    expect Script(own_script_hash) = own_input.output.address.payment_credential
     // searches the transaction inputs to find the utxo that is being spent from the contract address
-    let own_address = own_input.output.address
     // address of transaction wallet
     when redeemer is {
       Task -> {
         // extract input and output at smart contract address
         // TODO: check the policyId
-        expect ([input], [output]) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
-
+        // expect ([input], [output]) =
+        //   (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        expect Some(input) = input_with_policy(inputs, own_script_hash)
+        expect Some(output) = output_with_policy(outputs, own_script_hash)
         // extract datum input
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
@@ -105,8 +105,10 @@ validator enact_bpmn {
       Compensated -> {
         // could compensated at any time, no output generated, but both parties must sign, and seller must be refunded
         // could be update the logic in the future to specify which parties should sign
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        // expect ([input], []) =
+        //   (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        expect Some(input) = input_with_policy(inputs, own_script_hash)
+        expect None = output_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
         let BpmnEnactDatum { buyer, seller, proceed, .. } = old_datum
@@ -124,8 +126,10 @@ validator enact_bpmn {
       }
       Uncompensated -> {
         // there should be no output at the contract address
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        // expect ([input], []) =
+        //   (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        expect Some(input) = input_with_policy(inputs, own_script_hash)
+        expect None = output_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
         let BpmnEnactDatum { buyer, seller, workflow, proceed, .. } = old_datum
@@ -145,23 +149,19 @@ validator enact_bpmn {
         }
       }
       InitRefund -> {
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        // expect ([input], []) =
+        //   (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        expect Some(input) = input_with_policy(inputs, own_script_hash)
+        expect None = output_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
-        let BpmnEnactDatum { buyer, seller, workflow, proceed, .. } = old_datum
-        // Find the original funding input in this transaction
-        // this is only the claimer,
-        expect Some(funding_input) =
-          list.find(inputs, fn(input) { input.output.address != own_address })
-        // Get the funder's address from the input
-        let funder_credential = funding_input.output.address.payment_credential
+        let BpmnEnactDatum { buyer: _, seller, .. } = old_datum
         // Ensure refund goes back to the original funder's address
         expect Some(payment) =
           list.find(
             outputs,
             fn(output) {
-              output.address.payment_credential == funder_credential
+              output.address.payment_credential == VerificationKey(seller)
             },
           )
         let is_proceed_refunded =
@@ -169,7 +169,10 @@ validator enact_bpmn {
             input.output.value,
           )
         // No need to check signatures since the funder must sign to spend their UTxO
-        is_proceed_refunded
+        and {
+          is_proceed_refunded,
+          all_key_signed(extra_signatories, [seller]),
+        }
       }
 
       _ -> False
