@@ -216,6 +216,11 @@ validator enact_bpmn {
           any_input_from(inputs, seller),
         }
       }
+      Compensated | Uncompensated | InitRefund -> {
+        expect [Pair(_asset_name, quantity)] =
+          self.mint |> assets.tokens(policy_id) |> dict.to_pairs()
+        quantity == -1
+      }
 
       _ -> False
     }
