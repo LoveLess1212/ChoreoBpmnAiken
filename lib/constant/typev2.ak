@@ -15,9 +15,9 @@ pub type BpmnEnactDatum {
 pub type NodeState {
   /// hash of the current task
   current: DataHash,
-  /// list of hashes of possible next tasks
-  incoming: Option<List<DataHash>>,
   /// list of hashes of possible previous tasks
+  incoming: Option<List<DataHash>>,
+  /// list of hashes of possible next tasks
   outgoing: Option<List<DataHash>>,
 }
 
