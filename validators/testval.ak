@@ -1,180 +1,287 @@
 use aiken/fuzz
 use cardano/assets.{from_lovelace}
-use cardano/transaction.{Transaction}
-use constant/typev2.{Compensated, Task, Uncompensated}
-use helper/helper.{is_next_task_valid, is_valid_ipfs_cid}
+use constant/typev2.{
+  BpmnEnactDatum, Compensated, InitRefund, Start, Task, Uncompensated,
+}
+use constant/value.{proceed_fee}
 use helper/test_helper.{
-  generate_artifact_cid, get_buyer_address, get_datumIn_Start, get_datumOutRun1,
-  get_datumOutRun2, get_datumout_Start, get_nth_workflow, get_seller_address,
+  get_buyer_address, get_buyer_pkh, get_datum_end, get_datum_start,
+  get_datum_task1, get_datum_task2, get_nth_workflow, get_script_address,
+  get_script_hash, get_seller_address, get_seller_pkh, get_seller_staked_address,
+  get_stt_value, get_stt_value_with_lovelace, stt_token_name,
 }
 use mocktail.{
-  complete, mocktail_tx, required_signer_hash, tx_in, tx_in_inline_datum, tx_out,
-  tx_out_inline_datum,
+  complete, mint, mocktail_tx, required_signer_hash, tx_in, tx_in_inline_datum,
+  tx_out, tx_out_inline_datum,
 }
-use mocktail/virgin_address.{mock_script_address}
 use mocktail/virgin_output_reference.{mock_tx_hash, mock_utxo_ref}
 use validatorv2
 
-test is_valid_mock_cid() {
-  let cid = generate_artifact_cid(0)
-  is_valid_ipfs_cid(cid)
-}
-
-test test_is_next_task_valid(n: Int via fuzz.int_between(0, 100)) {
-  let old_task = get_nth_workflow(n, False)
-  let new_task = get_nth_workflow(n + 1, False)
-  is_next_task_valid(old_task, new_task)
-}
-
-test enact_bpmn_task1() {
-  let seller = #"beef"
-  let buyer = #"face"
-  let datumIn = get_datumout_Start()
-  let datumOut = get_datumOutRun1()
+test enact_bpmn_start() {
+  let datum_out = get_datum_start()
   let mock_tx =
     mocktail_tx()
       |> tx_in(
           True,
           mock_tx_hash(0),
-          1,
-          from_lovelace(0),
-          mock_script_address(1, None),
+          0,
+          from_lovelace(5_000_000),
+          get_seller_address(),
         )
-      |> tx_in_inline_datum(True, datumIn)
-      |> tx_out(True, mock_script_address(1, None), from_lovelace(9000000))
-      |> tx_out_inline_datum(True, datumOut)
-      |> required_signer_hash(True, buyer)
-      |> required_signer_hash(True, seller)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_out)
+      |> mint(True, 1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
       |> complete()
+
+  validatorv2.enact_bpmn.mint(Start, get_script_hash(), mock_tx)
+}
+
+test enact_bpmn_task1_from_genesis() {
+  let datum_in = get_datum_start()
+  let datum_out = get_datum_task1()
+  let mock_tx =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_out)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
   validatorv2.enact_bpmn.spend(
-    Some(datumIn),
+    Some(datum_in),
     Task,
     mock_utxo_ref(0, 1),
     mock_tx,
   )
 }
 
-test enact_bpmn_task2() {
-  let seller = #"beef"
-  let buyer = #"face"
-  let datumIn = get_datumOutRun1()
-  let datumOut = get_datumOutRun2()
+test enact_bpmn_task2_active() {
+  let datum_in = get_datum_task1()
+  let datum_out = get_datum_task2()
   let mock_tx =
     mocktail_tx()
-      |> tx_in(
-          True,
-          mock_tx_hash(0),
-          1,
-          from_lovelace(0),
-          mock_script_address(1, None),
-        )
-      |> tx_in_inline_datum(True, datumIn)
-      |> tx_out(True, mock_script_address(1, None), from_lovelace(11000000))
-      |> tx_out_inline_datum(True, datumOut)
-      |> required_signer_hash(True, buyer)
-      |> required_signer_hash(True, seller)
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_out)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
       |> complete()
+
   validatorv2.enact_bpmn.spend(
-    Some(datumIn),
+    Some(datum_in),
     Task,
     mock_utxo_ref(0, 1),
     mock_tx,
   )
 }
 
-test enact_bpmn_finalize() {
-  let seller = #"beef"
-  let buyer = #"face"
-  let datumIn = get_datumOutRun2()
+test enact_bpmn_task_branch_and_to_terminal() {
+  // Branch 0 -> 2 directly, then 2 -> 3 (terminal)
+  let datum_0 = get_datum_start()
+  let datum_2 = get_datum_task2()
+  let datum_end = get_datum_end()
+
+  let tx_branch =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_0)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_2)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  let tx_to_end =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(1), 0, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_2)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_end)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  and {
+    validatorv2.enact_bpmn.spend(
+      Some(datum_0),
+      Task,
+      mock_utxo_ref(0, 1),
+      tx_branch,
+    ),
+    validatorv2.enact_bpmn.spend(
+      Some(datum_2),
+      Task,
+      mock_utxo_ref(1, 0),
+      tx_to_end,
+    ),
+  }
+}
+
+test enact_bpmn_uncompensated_finalize() {
+  let datum_in = get_datum_end()
+  let mock_tx =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_seller_address(), from_lovelace(proceed_fee))
+      |> mint(True, -1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  and {
+    validatorv2.enact_bpmn.spend(
+      Some(datum_in),
+      Uncompensated,
+      mock_utxo_ref(0, 1),
+      mock_tx,
+    ),
+    validatorv2.enact_bpmn.mint(Uncompensated, get_script_hash(), mock_tx),
+  }
+}
+
+test enact_bpmn_uncompensated_with_change_and_split_seller_outputs() {
+  let datum_in = get_datum_end()
+  let mock_tx =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_buyer_address(), from_lovelace(4_000_000))
+      |> tx_out(True, get_seller_address(), from_lovelace(1_200_000))
+      |> tx_out(True, get_seller_staked_address(), from_lovelace(2_500_000))
+      |> mint(True, -1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  and {
+    validatorv2.enact_bpmn.spend(
+      Some(datum_in),
+      Uncompensated,
+      mock_utxo_ref(0, 1),
+      mock_tx,
+    ),
+    validatorv2.enact_bpmn.mint(Uncompensated, get_script_hash(), mock_tx),
+  }
+}
+
+test enact_bpmn_compensated_cancel_active_and_terminal() {
+  let datum_active = get_datum_task1()
+  let datum_term = get_datum_end()
+
+  let tx_active =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_active)
+      |> tx_out(True, get_buyer_address(), from_lovelace(proceed_fee))
+      |> tx_out(True, get_seller_address(), from_lovelace(proceed_fee))
+      |> mint(True, -1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  let tx_term =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 2, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_term)
+      |> tx_out(True, get_seller_address(), from_lovelace(3_500_000))
+      |> mint(True, -1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
+  and {
+    validatorv2.enact_bpmn.spend(
+      Some(datum_active),
+      Compensated,
+      mock_utxo_ref(0, 1),
+      tx_active,
+    ),
+    validatorv2.enact_bpmn.mint(Compensated, get_script_hash(), tx_active),
+    validatorv2.enact_bpmn.spend(
+      Some(datum_term),
+      Compensated,
+      mock_utxo_ref(0, 2),
+      tx_term,
+    ),
+    validatorv2.enact_bpmn.mint(Compensated, get_script_hash(), tx_term),
+  }
+}
+
+test enact_bpmn_init_refund_without_buyer_signature() {
+  let datum_in = get_datum_start()
+  let locked_lovelace = 5_000_000
   let mock_tx =
     mocktail_tx()
       |> tx_in(
           True,
           mock_tx_hash(0),
           1,
-          from_lovelace(2000000),
-          mock_script_address(1, None),
+          get_stt_value_with_lovelace(locked_lovelace),
+          get_script_address(),
         )
-      |> tx_in_inline_datum(True, datumIn)
-      |> tx_out(True, get_seller_address(), from_lovelace(2000000))
-      |> required_signer_hash(True, buyer)
-      |> required_signer_hash(True, seller)
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_seller_address(), from_lovelace(locked_lovelace))
+      |> mint(True, -1, get_script_hash(), stt_token_name)
+      |> required_signer_hash(True, get_seller_pkh())
       |> complete()
-  validatorv2.enact_bpmn.spend(
-    Some(datumIn),
-    Uncompensated,
-    mock_utxo_ref(0, 1),
-    mock_tx,
-  )
+
+  and {
+    validatorv2.enact_bpmn.spend(
+      Some(datum_in),
+      InitRefund,
+      mock_utxo_ref(0, 1),
+      mock_tx,
+    ),
+    validatorv2.enact_bpmn.mint(InitRefund, get_script_hash(), mock_tx),
+  }
 }
 
-type TestCaseCancel {
-  is_buyer_signed: Bool,
-  is_seller_signed: Bool,
-  is_initDatum: Bool,
-  is_activeDatum: Bool,
-  is_buyer_refunded: Bool,
-}
-
-fn get_cancel_tx(test_case: TestCaseCancel) -> Transaction {
-  let buyer = #"face"
-  let seller = #"beef"
-  let TestCaseCancel {
-    is_buyer_signed,
-    is_seller_signed,
-    is_initDatum,
-    is_activeDatum,
-    is_buyer_refunded,
-  } = test_case
-  mocktail_tx()
-    |> required_signer_hash(is_buyer_signed, buyer)
-    |> required_signer_hash(is_seller_signed, seller)
-    |> tx_in(
-        True,
-        mock_tx_hash(0),
-        1,
-        from_lovelace(11000000),
-        mock_script_address(1, None),
-      )
-    |> tx_in_inline_datum(is_initDatum, get_datumIn_Start())
-    |> tx_in_inline_datum(is_activeDatum, get_datumOutRun2())
-    |> tx_out(is_buyer_refunded, get_buyer_address(), from_lovelace(2000000))
-    |> tx_out(True, get_seller_address(), from_lovelace(2000000))
-    |> tx_out(is_initDatum, get_seller_address(), from_lovelace(2000000))
-    |> complete()
-}
-
-test enact_bpmn_cancel_init() {
-  let test_case =
-    TestCaseCancel {
-      is_buyer_signed: True,
-      is_seller_signed: True,
-      is_initDatum: True,
-      is_activeDatum: False,
-      is_buyer_refunded: False,
+test prop_enact_bpmn_task_fuzz(
+  sample via fuzz.tuple(
+    fuzz.int_between(0, 100),
+    fuzz.bytearray_between(32, 64),
+  ),
+) {
+  let (step, cid) = sample
+  let base = get_datum_start()
+  let old_cid =
+    if step == 0 {
+      None
+    } else {
+      Some(cid)
     }
-  let mock_tx = get_cancel_tx(test_case)
-  validatorv2.enact_bpmn.spend(
-    Some(get_datumIn_Start()),
-    Compensated,
-    mock_utxo_ref(0, 1),
-    mock_tx,
-  )
-}
-
-test enact_bpmn_cancel_active() {
-  let test_case =
-    TestCaseCancel {
-      is_buyer_signed: True,
-      is_seller_signed: True,
-      is_initDatum: False,
-      is_activeDatum: True,
-      is_buyer_refunded: True,
+  let datum_in =
+    BpmnEnactDatum {
+      ..base,
+      workflow: get_nth_workflow(step, False),
+      artifactCid: old_cid,
     }
-  let mock_tx = get_cancel_tx(test_case)
+  let datum_out =
+    BpmnEnactDatum {
+      ..base,
+      workflow: get_nth_workflow(step + 1, False),
+      artifactCid: Some(cid),
+    }
+
+  let mock_tx =
+    mocktail_tx()
+      |> tx_in(True, mock_tx_hash(0), 1, get_stt_value(), get_script_address())
+      |> tx_in_inline_datum(True, datum_in)
+      |> tx_out(True, get_script_address(), get_stt_value())
+      |> tx_out_inline_datum(True, datum_out)
+      |> required_signer_hash(True, get_buyer_pkh())
+      |> required_signer_hash(True, get_seller_pkh())
+      |> complete()
+
   validatorv2.enact_bpmn.spend(
-    Some(get_datumout_Start()),
-    Compensated,
+    Some(datum_in),
+    Task,
     mock_utxo_ref(0, 1),
     mock_tx,
   )

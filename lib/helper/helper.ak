@@ -93,9 +93,23 @@ pub fn input_with_policy(inputs: List<Input>, policy: PolicyId) -> Option<Input>
   )
 }
 
+pub fn inputs_with_policy(inputs: List<Input>, policy: PolicyId) -> List<Input> {
+  list.filter(
+    inputs,
+    fn(input) { list.has(policies(input.output.value), policy) },
+  )
+}
+
 pub fn output_with_policy(
   outputs: List<Output>,
   policy: PolicyId,
 ) -> Option<Output> {
   list.find(outputs, fn(output) { list.has(policies(output.value), policy) })
+}
+
+pub fn outputs_with_policy(
+  outputs: List<Output>,
+  policy: PolicyId,
+) -> List<Output> {
+  list.filter(outputs, fn(output) { list.has(policies(output.value), policy) })
 }
