@@ -1,0 +1,25 @@
+{
+  "name": "enact-bpmn-offchain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Off-chain Cardano Plutus V3 transaction SDK for enact_bpmn (validatorv2.ak)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@meshsdk/core": "^2.0.1",
+    "@noble/hashes": "^1.7.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}
