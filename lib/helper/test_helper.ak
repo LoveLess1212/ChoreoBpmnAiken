@@ -1,34 +1,71 @@
 use aiken/builtin.{mod_integer}
 use aiken/primitive/bytearray
-use cardano/address.{Address, VerificationKey}
-use constant/typev2.{ActiveState, BpmnEnactDatum, InitState, NodeState}
-// use helper/helper as t
-use mocktail/virgin_key_hash.{mock_key_hash}
+use cardano/address.{Address}
+use cardano/assets.{PolicyId, Value, add, from_lovelace}
+use constant/typev2.{BpmnEnactDatum, NodeState}
+use constant/value.{proceed_fee}
+use mocktail/virgin_address.{mock_pub_key_address, mock_script_address}
+use mocktail/virgin_key_hash.{
+  mock_key_hash, mock_pub_key_hash, mock_script_hash, mock_stake_key_hash,
+}
+
+pub const stt_token_name: ByteArray = "BPMN_STT"
+
+pub fn get_script_hash() -> PolicyId {
+  mock_script_hash(1)
+}
+
+pub fn get_script_address() -> Address {
+  mock_script_address(1, None)
+}
+
+pub fn get_buyer_pkh() -> ByteArray {
+  mock_pub_key_hash(1)
+}
+
+pub fn get_seller_pkh() -> ByteArray {
+  mock_pub_key_hash(2)
+}
+
+pub fn get_third_party_pkh() -> ByteArray {
+  mock_pub_key_hash(3)
+}
+
+pub fn get_other_pkh() -> ByteArray {
+  mock_pub_key_hash(4)
+}
 
 pub fn get_buyer_address() -> Address {
-  let address =
-    Address {
-      payment_credential: VerificationKey(#"face"),
-      stake_credential: None,
-    }
-  address
+  mock_pub_key_address(1, None)
 }
 
 pub fn get_seller_address() -> Address {
-  let address =
-    Address {
-      payment_credential: VerificationKey(#"beef"),
-      stake_credential: None,
-    }
-  address
+  mock_pub_key_address(2, None)
+}
+
+pub fn get_seller_staked_address() -> Address {
+  mock_pub_key_address(2, None)
+    |> address.with_delegation_key(mock_stake_key_hash(2))
+}
+
+pub fn get_other_address() -> Address {
+  mock_pub_key_address(4, None)
+}
+
+pub fn get_stt_value() -> Value {
+  from_lovelace(proceed_fee)
+    |> add(get_script_hash(), stt_token_name, 1)
+}
+
+pub fn get_stt_value_with_lovelace(lovelace: Int) -> Value {
+  from_lovelace(lovelace)
+    |> add(get_script_hash(), stt_token_name, 1)
 }
 
 pub fn generate_artifact_cid(seed: Int) -> ByteArray {
-  // Generate a mock IPFS CID based on a seed
-  // Format: "Qm" prefix + 44 character base58-like string (represented as hex)
+  // 42-byte base + 1-byte seed = 43 bytes (valid 32..64 byte range)
   let base_cid =
     #"516d546573744369643132333435363738393061626364656631323334353637383930616263646566"
-  // Append seed as hex to make it unique
   let seed_hex =
     if seed == 0 {
       #"30"
@@ -64,55 +101,50 @@ pub fn get_nth_workflow(n: Int, end: Bool) -> NodeState {
   }
 }
 
-pub fn get_datumIn_Start() -> BpmnEnactDatum {
-  let a =
-    InitState {
-      seller: #"beef",
-      buyer: #"face",
-      workflow: get_nth_workflow(0, False),
-      hashBpmn: mock_key_hash(0),
-      proceed: 2000000,
-    }
-  a
+pub fn get_datum_start() -> BpmnEnactDatum {
+  BpmnEnactDatum {
+    buyer: get_buyer_pkh(),
+    seller: get_seller_pkh(),
+    thirdParty: [get_third_party_pkh()],
+    workflow: get_nth_workflow(0, False),
+    artifactCid: None,
+    hashBpmn: mock_key_hash(99),
+    proceed: proceed_fee,
+  }
 }
 
-pub fn get_datumout_Start() -> BpmnEnactDatum {
-  let a =
-    ActiveState {
-      seller: #"beef",
-      buyer: #"face",
-      workflow: get_nth_workflow(1, False),
-      artifactCid: generate_artifact_cid(0),
-      hashBpmn: mock_key_hash(0),
-      proceed: 2000000,
-    }
-  a
+pub fn get_datum_task1() -> BpmnEnactDatum {
+  BpmnEnactDatum {
+    buyer: get_buyer_pkh(),
+    seller: get_seller_pkh(),
+    thirdParty: [get_third_party_pkh()],
+    workflow: get_nth_workflow(1, False),
+    artifactCid: Some(generate_artifact_cid(1)),
+    hashBpmn: mock_key_hash(99),
+    proceed: proceed_fee,
+  }
 }
 
-// could also take this as In run
-
-pub fn get_datumOutRun1() -> BpmnEnactDatum {
-  let a =
-    ActiveState {
-      buyer: #"face",
-      seller: #"beef",
-      workflow: get_nth_workflow(2, False),
-      artifactCid: generate_artifact_cid(1),
-      hashBpmn: mock_key_hash(0),
-      proceed: 2000000,
-    }
-  a
+pub fn get_datum_task2() -> BpmnEnactDatum {
+  BpmnEnactDatum {
+    buyer: get_buyer_pkh(),
+    seller: get_seller_pkh(),
+    thirdParty: [get_third_party_pkh()],
+    workflow: get_nth_workflow(2, False),
+    artifactCid: Some(generate_artifact_cid(2)),
+    hashBpmn: mock_key_hash(99),
+    proceed: proceed_fee,
+  }
 }
 
-pub fn get_datumOutRun2() -> BpmnEnactDatum {
-  let a =
-    ActiveState {
-      buyer: #"face",
-      seller: #"beef",
-      workflow: get_nth_workflow(3, True),
-      artifactCid: generate_artifact_cid(2),
-      hashBpmn: mock_key_hash(0),
-      proceed: 2000000,
-    }
-  a
+pub fn get_datum_end() -> BpmnEnactDatum {
+  BpmnEnactDatum {
+    buyer: get_buyer_pkh(),
+    seller: get_seller_pkh(),
+    thirdParty: [get_third_party_pkh()],
+    workflow: get_nth_workflow(3, True),
+    artifactCid: Some(generate_artifact_cid(3)),
+    hashBpmn: mock_key_hash(99),
+    proceed: proceed_fee,
+  }
 }

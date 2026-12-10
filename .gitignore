@@ -1,6 +1,26 @@
-# Aiken compilation artifacts
+# Aiken
 artifacts/
-# Aiken's project working directory
 build/
-# Aiken's default documentation export
 docs/
+
+# Local working notes & tracking docs
+notes/
+
+# Node / TypeScript / Vitest
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Secrets & Cardano keys
+.env
+.env.*
+!.env.example
+*.skey
+*.mnemonic
+*.seed
+
+# OS
+.DS_Store
+Thumbs.db

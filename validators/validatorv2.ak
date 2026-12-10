@@ -1,16 +1,17 @@
-use aiken/collection/list
-// use aiken/crypto.{Blake2b_224, DataHash}
-use cardano/address.{VerificationKey}
-use cardano/assets
+use aiken/collection/dict
+use cardano/address.{Script}
+use cardano/assets.{PolicyId}
 use cardano/transaction.{InlineDatum, OutputReference, Transaction, find_input}
 use constant/typev2.{
-  ActiveState, BpmnEnactDatum, Compensated, EnactActions, InitState, NodeState,
-  Task, Uncompensated,
+  BpmnEnactDatum, Compensated, EnactActions, InitRefund, Start, Task,
+  Uncompensated,
 }
-use helper/helper.{is_next_task_valid, is_valid_ipfs_cid}
+use constant/value.{proceed_fee}
+use helper/helper.{
+  any_input_from, get_all_value_to, inputs_with_policy, is_next_task_valid,
+  is_valid_ipfs_cid, is_valid_proceed_transition, outputs_with_policy,
+}
 use vodka_extra_signatories.{all_key_signed}
-use vodka_inputs.{inputs_at}
-use vodka_outputs.{outputs_at}
 
 validator enact_bpmn {
   spend(
@@ -23,47 +24,44 @@ validator enact_bpmn {
     let Transaction { inputs, outputs, extra_signatories, .. } = self
     // get the transaction data and store it in inputs, outputs, extra_signatories
     expect Some(own_input) = find_input(inputs, utxo)
-    // searches the transaction inputs to find the utxo that is being spent from the contract address
-    let own_address = own_input.output.address
-    // address of transaction wallet
+
+    expect Script(own_script_hash) = own_input.output.address.payment_credential
+    // Ensure the spent UTxO itself holds the STT and is the sole STT input in this tx
+    expect [input] = inputs_with_policy(inputs, own_script_hash)
+    expect input == own_input
+
     when redeemer is {
       Task -> {
-        // extract input and output at smart contract address
-        expect ([input], [output]) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
-
+        // Require unique continuing STT output
+        expect [output] = outputs_with_policy(outputs, own_script_hash)
         // extract datum input
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
-        // Handle both InitState and ActiveStatecases
-        let (buyer, seller, old_workflow, hashBpmn, old_artifactCid, proceed) =
-          when old_datum is {
-            InitState { buyer, seller, workflow, hashBpmn, proceed } ->
-              // For InitState, there's no artifactCid, so we use empty ByteArray or handle differently
-              (buyer, seller, workflow, hashBpmn, "", proceed)
-            ActiveState {
-              buyer,
-              seller,
-              workflow,
-              hashBpmn,
-              artifactCid,
-              proceed,
-            } -> (buyer, seller, workflow, hashBpmn, artifactCid, proceed)
-          }
+        let BpmnEnactDatum {
+          buyer,
+          seller,
+          thirdParty,
+          workflow: old_workflow,
+          hashBpmn,
+          artifactCid: old_artifactCid,
+          proceed,
+        } = old_datum
         // extract datum output
         expect InlineDatum(raw_output_datum) = output.datum
         expect new_datum: BpmnEnactDatum = raw_output_datum
-        expect ActiveState {
+        let BpmnEnactDatum {
           workflow: new_workflow,
           artifactCid: new_artifactCid,
+          proceed: new_proceed,
           ..
         } = new_datum
 
         // construct expected output datum
         let expected_output_datum =
-          ActiveState {
+          BpmnEnactDatum {
             buyer,
             seller,
+            thirdParty,
             workflow: new_workflow,
             hashBpmn,
             artifactCid: new_artifactCid,
@@ -71,117 +69,149 @@ validator enact_bpmn {
           }
 
         // validate 
+        let is_output_to_script =
+          output.address.payment_credential == Script(own_script_hash)
         let is_new_task_valid = is_next_task_valid(old_workflow, new_workflow)
+        let is_proceed_valid =
+          is_valid_proceed_transition(
+            proceed,
+            new_proceed,
+            input.output.value,
+            output.value,
+          )
         let is_both_parties_signed =
           all_key_signed(extra_signatories, [buyer, seller])
         // Only validate old_artifactCid if it's not empty (InitState case)
         let is_old_artifact_valid =
-          if old_artifactCid == "" {
+          if old_artifactCid == None {
             True
           } else {
             is_valid_ipfs_cid(old_artifactCid)
           }
-        // trace @"is_new_task_valid": is_new_task_valid
-        // trace @"is_both_parties_signed": is_both_parties_signed
-        // trace @"new_datum": new_datum
-        // trace @"expected_output_datum": expected_output_datum
         and {
+          is_output_to_script,
           new_datum == expected_output_datum,
           is_new_task_valid,
+          is_proceed_valid,
           is_both_parties_signed,
           is_valid_ipfs_cid(new_artifactCid),
           is_old_artifact_valid,
         }
       }
-
       Compensated -> {
-        // could compensated at any time, no output generated, but both parties must sign, and seller must be refunded
-        // could be update the logic in the future to specify which parties should sign
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        // Can only compensate once active (after at least one Task has run), no STT output generated
+        expect [] = outputs_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
-        //trace @"is_seller_signed": extra_signatories
-        let (buyer, seller, proceed) =
-          when old_datum is {
-            InitState { buyer, seller, proceed, .. } -> (buyer, seller, proceed)
-            ActiveState { buyer, seller, proceed, .. } ->
-              (buyer, seller, proceed)
-          }
+        let BpmnEnactDatum { buyer, seller, workflow, proceed, .. } = old_datum
+        let is_active_state = workflow.incoming != None
         let is_both_parties_signed =
           all_key_signed(extra_signatories, [buyer, seller])
-        expect Some(payment_to_seller) =
-          list.find(
-            self.outputs,
-            fn(output) {
-              output.address.payment_credential == VerificationKey(seller)
-            },
-          )
-        let is_seller_refunded =
-          assets.lovelace_of(payment_to_seller.value) == proceed
+        let seller_payout =
+          assets.lovelace_of(get_all_value_to(outputs, seller))
 
-        is_both_parties_signed && is_seller_refunded
+        let is_seller_refunded = and {
+            proceed == proceed_fee,
+            assets.lovelace_of(input.output.value) == proceed_fee,
+            seller_payout >= proceed_fee,
+          }
+
+        and {
+          is_active_state,
+          is_both_parties_signed,
+          is_seller_refunded,
+        }
       }
       Uncompensated -> {
-        // there should be no output at the contract address
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        // Normal termination at final node, no STT output generated
+        expect [] = outputs_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
-        expect ActiveState { buyer, seller, workflow, proceed, .. } = old_datum
+        let BpmnEnactDatum { buyer, seller, workflow, proceed, .. } = old_datum
         let is_both_parties_signed =
           all_key_signed(extra_signatories, [buyer, seller])
-        expect Some(payment) =
-          // payment to seller
-          list.find(
-            self.outputs,
-            fn(output) {
-              output.address.payment_credential == VerificationKey(seller)
-            },
-          )
-        let is_proceed_paid = assets.lovelace_of(payment.value) == proceed
+        let seller_payout =
+          assets.lovelace_of(get_all_value_to(outputs, seller))
+
+        let is_proceed_paid = and {
+            proceed == proceed_fee,
+            assets.lovelace_of(input.output.value) == proceed_fee,
+            seller_payout >= proceed_fee,
+          }
         and {
           is_both_parties_signed,
           is_proceed_paid,
+          workflow.incoming != None,
           workflow.outgoing == None,
         }
       }
       InitRefund -> {
-        expect ([input], []) =
-          (inputs_at(inputs, own_address), outputs_at(outputs, own_address))
+        expect [] = outputs_with_policy(outputs, own_script_hash)
         expect InlineDatum(raw_input_datum) = input.output.datum
         expect old_datum: BpmnEnactDatum = raw_input_datum
-        when old_datum is {
-          InitState { proceed, .. } -> {
-            // Find the original funding input in this transaction
-            expect Some(funding_input) =
-              list.find(
-                inputs,
-                fn(input) { input.output.address != own_address },
-              )
-
-            // Get the funder's address from the input
-            let funder_credential =
-              funding_input.output.address.payment_credential
-
-            // Ensure refund goes back to the original funder's address
-            expect Some(payment) =
-              list.find(
-                outputs,
-                fn(output) {
-                  output.address.payment_credential == funder_credential
-                },
-              )
-
-            let is_proceed_refunded =
-              assets.lovelace_of(payment.value) == proceed
-
-            // No need to check signatures since the funder must sign to spend their UTxO
-            is_proceed_refunded
-          }
-          _ -> False
+        let BpmnEnactDatum { buyer: _, seller, workflow, .. } = old_datum
+        // Only callable in the initial state right after Start (before any Task runs)
+        let is_initial_state = workflow.incoming == None
+        // Ensure refund goes back to the original funder's address regardless of change output ordering
+        let seller_payout =
+          assets.lovelace_of(get_all_value_to(outputs, seller))
+        let is_proceed_refunded =
+          seller_payout >= assets.lovelace_of(input.output.value)
+        // Require seller signature so third parties cannot grief-cancel the workflow
+        and {
+          is_initial_state,
+          is_proceed_refunded,
+          all_key_signed(extra_signatories, [seller]),
         }
       }
+
+      _ -> False
+    }
+  }
+
+  mint(redeemer: EnactActions, policy_id: PolicyId, self: Transaction) {
+    when redeemer is {
+      Start -> {
+        let Transaction { inputs, outputs, mint, extra_signatories, .. } = self
+        expect [Pair(_asset_name, quantity)] =
+          mint |> assets.tokens(policy_id) |> dict.to_pairs()
+        expect [state_output] = outputs_with_policy(outputs, policy_id)
+
+        expect InlineDatum(raw_datum) = state_output.datum
+        expect datum: BpmnEnactDatum = raw_datum
+        let BpmnEnactDatum { buyer, seller, proceed, .. } = datum
+
+        let is_output_to_script =
+          state_output.address.payment_credential == Script(policy_id)
+        let is_both_parties_signed =
+          all_key_signed(extra_signatories, [buyer, seller])
+        let is_proceed_valid = and {
+            proceed == proceed_fee,
+            assets.lovelace_of(state_output.value) == proceed_fee,
+          }
+        let is_inital_state = and {
+            datum.workflow.incoming == None,
+            datum.workflow.outgoing != None,
+            datum.artifactCid == None,
+          }
+        and {
+          is_output_to_script,
+          is_both_parties_signed,
+          is_proceed_valid,
+          is_inital_state,
+          // only mint 1 token for the state output
+          quantity == 1,
+          // the seller should be the one who fund
+          any_input_from(inputs, seller),
+        }
+      }
+      Compensated | Uncompensated | InitRefund -> {
+        expect [Pair(_asset_name, quantity)] =
+          self.mint |> assets.tokens(policy_id) |> dict.to_pairs()
+        quantity == -1
+      }
+
+      _ -> False
     }
   }
 
