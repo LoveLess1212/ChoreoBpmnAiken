@@ -1,32 +1,33 @@
 import {
+  type BuiltTx,
   DEFAULT_PROTOCOL_PARAMETERS,
   DEFAULT_V1_COST_MODEL_LIST,
   DEFAULT_V2_COST_MODEL_LIST,
   DEFAULT_V3_COST_MODEL_LIST,
-  TxBuilder,
   guard,
   mint,
   output,
-  spend,
-  toUtxo,
-  type BuiltTx,
   type Payer,
   type Provider,
+  spend,
+  TxBuilder,
+  toUtxo,
   type Utxo,
 } from "@meshsdk/core";
-import { PROCEED_FEE, getEnactBpmnBlueprint } from "./blueprint.js";
+import { getEnactBpmnBlueprint, PROCEED_FEE } from "./blueprint.js";
 import {
   decodeBpmnEnactDatum,
-  deriveSttAssetName,
   encodeBpmnEnactDatum,
   encodeEnactAction,
+  isNextTaskValid,
+} from "./codec.js";
+import {
   encodeIpfsCid,
   ensureHexHash,
   enterpriseAddressFromPubKeyHash,
-  extractSttFromUtxo,
-  isNextTaskValid,
   resolvePubKeyHash,
-} from "./codec.js";
+} from "./helpers/primitives.js";
+import { deriveSttAssetName, extractSttFromUtxo } from "./helpers/stt.js";
 import type {
   BpmnEnactDatum,
   BuildTxResult,
@@ -49,9 +50,7 @@ function parseUtxoRef(ref: string | UtxoRef): UtxoRef {
   }
   const [txHashPart, indexPart] = ref.split("#");
   if (!txHashPart || indexPart === undefined) {
-    throw new Error(
-      `Invalid utxoRef "${ref}": expected "<txHash>#<outputIndex>" format`,
-    );
+    throw new Error(`Invalid utxoRef "${ref}": expected "<txHash>#<outputIndex>" format`);
   }
   const outputIndex = Number.parseInt(indexPart, 10);
   if (!Number.isInteger(outputIndex) || outputIndex < 0) {
@@ -102,16 +101,11 @@ export class EnactBpmnContract {
     // When no provider is supplied (offline / unit test mode), supply default protocol parameters
     // and Plutus V1/V2/V3 cost models so Mesh 2.0's local Scalus evaluator runs with zero network I/O.
     const useOfflineDefaults = options.provider === undefined;
-    const params =
-      options.params ?? (useOfflineDefaults ? DEFAULT_PROTOCOL_PARAMETERS : undefined);
+    const params = options.params ?? (useOfflineDefaults ? DEFAULT_PROTOCOL_PARAMETERS : undefined);
     const costModels =
       options.costModels ??
       (useOfflineDefaults
-        ? [
-            DEFAULT_V1_COST_MODEL_LIST,
-            DEFAULT_V2_COST_MODEL_LIST,
-            DEFAULT_V3_COST_MODEL_LIST,
-          ]
+        ? [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST]
         : undefined);
 
     this.txBuilder = new TxBuilder({
@@ -228,10 +222,7 @@ export class EnactBpmnContract {
       proceed: oldDatum.proceed,
     });
 
-    const sellerDefaultAddress = this.resolveSellerAddress(
-      oldDatum.seller,
-      params.sellerAddress,
-    );
+    const sellerDefaultAddress = this.resolveSellerAddress(oldDatum.seller, params.sellerAddress);
     const payer: Payer = params.payer ?? sellerDefaultAddress;
 
     const builtTx = await this.txBuilder.build(
@@ -285,10 +276,7 @@ export class EnactBpmnContract {
       );
     }
 
-    const sellerPayoutAddress = this.resolveSellerAddress(
-      oldDatum.seller,
-      params.sellerAddress,
-    );
+    const sellerPayoutAddress = this.resolveSellerAddress(oldDatum.seller, params.sellerAddress);
     const payer: Payer = params.payer ?? sellerPayoutAddress;
     const redeemerData = encodeEnactAction("Compensated");
 
@@ -347,10 +335,7 @@ export class EnactBpmnContract {
       );
     }
 
-    const sellerPayoutAddress = this.resolveSellerAddress(
-      oldDatum.seller,
-      params.sellerAddress,
-    );
+    const sellerPayoutAddress = this.resolveSellerAddress(oldDatum.seller, params.sellerAddress);
     const payer: Payer = params.payer ?? sellerPayoutAddress;
     const redeemerData = encodeEnactAction("Uncompensated");
 
@@ -404,10 +389,7 @@ export class EnactBpmnContract {
       );
     }
 
-    const sellerPayoutAddress = this.resolveSellerAddress(
-      oldDatum.seller,
-      params.sellerAddress,
-    );
+    const sellerPayoutAddress = this.resolveSellerAddress(oldDatum.seller, params.sellerAddress);
     const payer: Payer = params.payer ?? sellerPayoutAddress;
     const redeemerData = encodeEnactAction("InitRefund");
     const refundLovelace = currentUtxo.value.lovelace ?? PROCEED_FEE;
@@ -475,7 +457,8 @@ export class EnactBpmnContract {
         this.blueprint.scriptAddress,
         locator.sttUnit,
       );
-      if (utxos.length === 0) {
+      const foundUtxo = utxos[0];
+      if (!foundUtxo) {
         throw new Error(
           `No live UTxO carrying STT "${locator.sttUnit}" found at ${this.blueprint.scriptAddress}`,
         );
@@ -485,7 +468,7 @@ export class EnactBpmnContract {
           `Expected exactly 1 UTxO carrying STT "${locator.sttUnit}", found ${utxos.length}`,
         );
       }
-      return toUtxo(utxos[0]!);
+      return toUtxo(foundUtxo);
     }
 
     throw new Error(
@@ -494,7 +477,7 @@ export class EnactBpmnContract {
   }
 
   private decodeUtxoDatum(utxo: Utxo): BpmnEnactDatum {
-    if (!utxo.datum || utxo.datum.type !== "inline") {
+    if (utxo.datum?.type !== "inline") {
       throw new Error(
         `Script UTxO ${utxo.txHash}#${utxo.outputIndex} does not carry an inline BpmnEnactDatum`,
       );

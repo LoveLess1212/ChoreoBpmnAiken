@@ -1,9 +1,4 @@
-import {
-  TxBuilder,
-  type BuiltTx,
-  type ISubmitter,
-  type Signer,
-} from "@meshsdk/core";
+import { type BuiltTx, type ISubmitter, type Signer, TxBuilder } from "@meshsdk/core";
 import type { SupportedNetwork } from "./types.js";
 
 /**
@@ -57,10 +52,7 @@ export async function mergeSignedTxWitnesses(
 /**
  * Submits a fully signed transaction CBOR hex through an `ISubmitter` (e.g. BlockfrostProvider or wallet).
  */
-export async function submitSignedTx(
-  signedTxHex: string,
-  submitter: ISubmitter,
-): Promise<string> {
+export async function submitSignedTx(signedTxHex: string, submitter: ISubmitter): Promise<string> {
   return submitter.submitTx(signedTxHex);
 }
 

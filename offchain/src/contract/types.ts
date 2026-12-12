@@ -65,9 +65,7 @@ export const ENACT_ACTION_INDEX: Record<EnactAction, number> = {
 
 export type MOption<T> = MConStr0<[T]> | MConStr1<[]>;
 
-export type NodeStateData = MConStr0<
-  [string, MOption<string[]>, MOption<string[]>]
->;
+export type NodeStateData = MConStr0<[string, MOption<string[]>, MOption<string[]>]>;
 
 export type BpmnEnactDatumData = MConStr0<
   [string, string, string[], NodeStateData, MOption<string>, string, bigint]

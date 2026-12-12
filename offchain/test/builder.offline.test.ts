@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
 import { MeshWallet, type PayerSnapshotInput, type Utxo } from "@meshsdk/core";
+import { describe, expect, it } from "vitest";
 import {
-  EnactBpmnContract,
-  PROCEED_FEE,
   decodeBpmnEnactDatum,
   decodeIpfsCidToUtf8,
+  EnactBpmnContract,
   enterpriseAddressFromPubKeyHash,
   mergeSignedTxWitnesses,
+  PROCEED_FEE,
   partialSignTx,
   resolvePubKeyHash,
   signBuiltTx,
@@ -24,13 +24,9 @@ const NODE_TASK_1 = Buffer.from("Task1", "utf8").toString("hex");
 const NODE_TASK_2 = Buffer.from("Task2", "utf8").toString("hex");
 
 const CID_STEP_1 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"; // 46 bytes (CIDv0)
-const CID_STEP_2 =
-  "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"; // 59 bytes (CIDv1)
+const CID_STEP_2 = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"; // 59 bytes (CIDv1)
 
-function makeSellerPayer(
-  sellerAddress: string,
-  txHashSeed: string,
-): PayerSnapshotInput {
+function makeSellerPayer(sellerAddress: string, txHashSeed: string): PayerSnapshotInput {
   const utxos: Utxo[] = [
     {
       txHash: txHashSeed.repeat(32),
@@ -75,8 +71,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
   }
 
   it("evaluates full happy path: Start -> Task 1 -> Task 2 (terminal) -> Uncompensated", async () => {
-    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } =
-      await getTestAddresses();
+    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } = await getTestAddresses();
 
     // 1. Start (genesis mint +1 STT)
     const startRes = await contract.buildStartTx({
@@ -102,9 +97,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     expect(startRes.metrics.exUnits[0]!.mem).toBeGreaterThan(0);
     expect(startRes.metrics.exUnits[0]!.steps).toBeGreaterThan(0);
 
-    const startStateUtxo = startRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    );
+    const startStateUtxo = startRes.builtTx.outputs.find((o) => o.label === "enact_state");
     expect(startStateUtxo).toBeDefined();
     expect(startStateUtxo!.value.lovelace).toBe(PROCEED_FEE);
     expect(startStateUtxo!.value[startRes.sttUnit]).toBe(1n);
@@ -128,9 +121,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     expect(task1Res.metrics.exUnits[0]!.mem).toBeGreaterThan(0);
     expect(task1Res.metrics.exUnits[0]!.steps).toBeGreaterThan(0);
 
-    const task1StateUtxo = task1Res.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const task1StateUtxo = task1Res.builtTx.outputs.find((o) => o.label === "enact_state")!;
     expect(task1StateUtxo.datum?.type).toBe("inline");
     if (task1StateUtxo.datum?.type === "inline") {
       const decoded = decodeBpmnEnactDatum(task1StateUtxo.datum.data.content);
@@ -153,9 +144,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     expect(task2Res.metrics.exUnits).toHaveLength(1);
     expect(task2Res.metrics.exUnits[0]!.purpose).toBe("spend");
 
-    const task2StateUtxo = task2Res.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const task2StateUtxo = task2Res.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     // 4. Uncompensated (normal termination, spend + burn -1 STT, staked sellerAddress payout)
     const uncompRes = await contract.buildUncompensateTx({
@@ -172,16 +161,13 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       expect(unit.mem).toBeGreaterThan(0);
       expect(unit.steps).toBeGreaterThan(0);
     }
-    const payoutOutput = uncompRes.builtTx.outputs.find(
-      (o) => o.label === "seller_payout",
-    );
+    const payoutOutput = uncompRes.builtTx.outputs.find((o) => o.label === "seller_payout");
     expect(payoutOutput?.address).toBe(sellerAddress);
     expect(payoutOutput?.value.lovelace).toBe(PROCEED_FEE);
   });
 
   it("evaluates Compensated termination from active non-terminal state", async () => {
-    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } =
-      await getTestAddresses();
+    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } = await getTestAddresses();
 
     const startRes = await contract.buildStartTx({
       caseId: "case-comp-001",
@@ -191,9 +177,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       hashBpmn: HASH_BPMN,
       payer: makeSellerPayer(sellerAddress, "51"),
     });
-    const startUtxo = startRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const startUtxo = startRes.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     const taskRes = await contract.buildTaskTx({
       utxo: startUtxo,
@@ -206,9 +190,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       artifactCid: CID_STEP_1,
       payer: makeSellerPayer(sellerAddress, "52"),
     });
-    const activeUtxo = taskRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const activeUtxo = taskRes.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     // Omit sellerAddress to also verify enterprise fallback derived from datum.seller
     const compRes = await contract.buildCompensateTx({
@@ -217,16 +199,9 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     });
 
     expect(compRes.requiredSigners).toEqual([sellerPkh, buyerPkh]);
-    expect(compRes.metrics.exUnits.map((e) => e.purpose).sort()).toEqual([
-      "mint",
-      "spend",
-    ]);
-    const payoutOutput = compRes.builtTx.outputs.find(
-      (o) => o.label === "seller_payout",
-    );
-    expect(payoutOutput?.address).toBe(
-      enterpriseAddressFromPubKeyHash(sellerPkh, "preprod"),
-    );
+    expect(compRes.metrics.exUnits.map((e) => e.purpose).sort()).toEqual(["mint", "spend"]);
+    const payoutOutput = compRes.builtTx.outputs.find((o) => o.label === "seller_payout");
+    expect(payoutOutput?.address).toBe(enterpriseAddressFromPubKeyHash(sellerPkh, "preprod"));
     expect(payoutOutput?.value.lovelace).toBe(PROCEED_FEE);
   });
 
@@ -241,9 +216,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       hashBpmn: HASH_BPMN,
       payer: makeSellerPayer(sellerAddress, "61"),
     });
-    const startUtxo = startRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const startUtxo = startRes.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     const refundRes = await contract.buildInitRefundTx({
       utxo: startUtxo,
@@ -252,13 +225,8 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     });
 
     expect(refundRes.requiredSigners).toEqual([sellerPkh]);
-    expect(refundRes.metrics.exUnits.map((e) => e.purpose).sort()).toEqual([
-      "mint",
-      "spend",
-    ]);
-    const refundOutput = refundRes.builtTx.outputs.find(
-      (o) => o.label === "seller_refund",
-    );
+    expect(refundRes.metrics.exUnits.map((e) => e.purpose).sort()).toEqual(["mint", "spend"]);
+    const refundOutput = refundRes.builtTx.outputs.find((o) => o.label === "seller_refund");
     expect(refundOutput?.address).toBe(sellerAddress);
     expect(refundOutput?.value.lovelace).toBe(PROCEED_FEE);
   });
@@ -274,9 +242,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       hashBpmn: HASH_BPMN,
       payer: makeSellerPayer(sellerAddress, "71"),
     });
-    const startUtxo = startRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const startUtxo = startRes.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     // Cannot Compensate or Uncompensate in initial state
     await expect(
@@ -332,9 +298,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
       artifactCid: CID_STEP_1,
       payer: makeSellerPayer(sellerAddress, "73"),
     });
-    const activeUtxo = taskRes.builtTx.outputs.find(
-      (o) => o.label === "enact_state",
-    )!;
+    const activeUtxo = taskRes.builtTx.outputs.find((o) => o.label === "enact_state")!;
 
     // Cannot InitRefund after Task has run
     await expect(
@@ -365,8 +329,7 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
   });
 
   it("supports both non-custodial partial witness merging and direct BuiltTx co-signing", async () => {
-    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } =
-      await getTestAddresses();
+    const { sellerAddress, buyerAddress, sellerPkh, buyerPkh } = await getTestAddresses();
 
     const startRes = await contract.buildStartTx({
       caseId: "case-sign-001",
@@ -378,14 +341,8 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     });
 
     // Mode A: Non-custodial partial signing + witness merge
-    const sellerPartial = await partialSignTx(
-      startRes.unsignedTxHex,
-      sellerWallet,
-    );
-    const buyerPartial = await partialSignTx(
-      startRes.unsignedTxHex,
-      buyerWallet,
-    );
+    const sellerPartial = await partialSignTx(startRes.unsignedTxHex, sellerWallet);
+    const buyerPartial = await partialSignTx(startRes.unsignedTxHex, buyerWallet);
     const merged = await mergeSignedTxWitnesses(
       startRes.unsignedTxHex,
       [sellerPartial, buyerPartial],
@@ -393,18 +350,12 @@ describe("EnactBpmnContract offline Plutus V3 evaluation (Scalus)", () => {
     );
 
     expect(merged.txHash).toBe(startRes.txHash);
-    expect(merged.signedTxHex.length).toBeGreaterThan(
-      startRes.unsignedTxHex.length,
-    );
+    expect(merged.signedTxHex.length).toBeGreaterThan(startRes.unsignedTxHex.length);
     expect(merged.signedKeyHashes).toContain(sellerPkh);
     expect(merged.signedKeyHashes).toContain(buyerPkh);
 
     // Mode B: Direct in-process BuiltTx co-signing
-    const signedBuilt = await signBuiltTx(
-      startRes.builtTx,
-      [sellerWallet, buyerWallet],
-      false,
-    );
+    const signedBuilt = await signBuiltTx(startRes.builtTx, [sellerWallet, buyerWallet], false);
     expect(signedBuilt.missing).toHaveLength(0);
     expect(signedBuilt.signedTx).toBeDefined();
   });

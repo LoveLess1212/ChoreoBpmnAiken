@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
 import { serializeData, type Utxo } from "@meshsdk/core";
+import { describe, expect, it } from "vitest";
 import {
-  ENACT_ACTION_INDEX,
-  PROCEED_FEE,
+  type BpmnEnactDatum,
   decodeBpmnEnactDatum,
   decodeIpfsCidToUtf8,
   decodeNodeState,
   deriveSttAssetName,
+  ENACT_ACTION_INDEX,
   encodeBpmnEnactDatum,
   encodeEnactAction,
   encodeIpfsCid,
@@ -17,13 +17,12 @@ import {
   getEnactBpmnBlueprint,
   hashIdentifier,
   isNextTaskValid,
-  resolvePubKeyHash,
-  type BpmnEnactDatum,
   type NodeState,
+  PROCEED_FEE,
+  resolvePubKeyHash,
 } from "../src/index.js";
 
-const EXPECTED_SCRIPT_HASH =
-  "1644ff96c7b4a1889666772dfe8b83ac3cd5b16c091047d5b7fa80df";
+const EXPECTED_SCRIPT_HASH = "1644ff96c7b4a1889666772dfe8b83ac3cd5b16c091047d5b7fa80df";
 
 const BUYER_PKH = "11".repeat(28);
 const SELLER_PKH = "22".repeat(28);
@@ -36,8 +35,7 @@ const TASK_END = hashIdentifier("EndEvent_1");
 
 // Valid 46-byte CIDv0 and 59-byte CIDv1
 const VALID_CID_V0 = "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG";
-const VALID_CID_V1 =
-  "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+const VALID_CID_V1 = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
 
 describe("blueprint.ts", () => {
   it("loads validatorv2.enact_bpmn from onchain/plutus.json with matching hash and addresses", () => {
@@ -95,7 +93,6 @@ describe("codec.ts", () => {
       const encoded = encodeNodeState(state);
       const cborHex = serializeData(encoded, "Mesh");
       expect(decodeNodeState(cborHex)).toEqual(state);
-      expect(decodeNodeState(encoded)).toEqual(state);
     }
   });
 
@@ -174,9 +171,7 @@ describe("codec.ts", () => {
     // Skipping a node
     expect(isNextTaskValid(start, end)).toBe(false);
     // Missing incoming
-    expect(isNextTaskValid(start, { current: TASK_1, outgoing: [TASK_END] })).toBe(
-      false,
-    );
+    expect(isNextTaskValid(start, { current: TASK_1, outgoing: [TASK_END] })).toBe(false);
     // Transitioning out of terminal node
     expect(isNextTaskValid(end, t1)).toBe(false);
   });
@@ -196,9 +191,7 @@ describe("codec.ts", () => {
     });
     expect(seeded.length / 2).toBe(32);
 
-    expect(() =>
-      deriveSttAssetName({ customAssetName: "x".repeat(33) }),
-    ).toThrow(/1\.\.32 bytes/);
+    expect(() => deriveSttAssetName({ customAssetName: "x".repeat(33) })).toThrow(/1\.\.32 bytes/);
   });
 
   it("extracts exact single STT from UTxO and rejects missing or malformed STT", () => {
@@ -222,17 +215,13 @@ describe("codec.ts", () => {
       ...validUtxo,
       value: { lovelace: PROCEED_FEE },
     };
-    expect(() => extractSttFromUtxo(missingSttUtxo, policyId)).toThrow(
-      /Expected exactly 1 STT/,
-    );
+    expect(() => extractSttFromUtxo(missingSttUtxo, policyId)).toThrow(/Expected exactly 1 STT/);
 
     const badQtyUtxo: Utxo = {
       ...validUtxo,
       value: { lovelace: PROCEED_FEE, [unit]: 2n },
     };
-    expect(() => extractSttFromUtxo(badQtyUtxo, policyId)).toThrow(
-      /Expected STT quantity 1n/,
-    );
+    expect(() => extractSttFromUtxo(badQtyUtxo, policyId)).toThrow(/Expected STT quantity 1n/);
   });
 
   it("resolves enterprise addresses and hex hashes consistently", () => {

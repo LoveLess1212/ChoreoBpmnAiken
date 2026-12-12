@@ -1,8 +1,8 @@
 import {
   applyCborEncoding,
+  type PlutusScript,
   resolveScriptHash,
   serializePlutusScript,
-  type PlutusScript,
 } from "@meshsdk/core";
 import blueprintJson from "../../../onchain/plutus.json" with { type: "json" };
 import type { EnactBpmnBlueprint, SupportedNetwork } from "./types.js";
@@ -31,18 +31,14 @@ export function getNetworkId(network: SupportedNetwork): 0 | 1 {
  * Extracts the compiled Plutus V3 `validatorv2.enact_bpmn` script directly from `onchain/plutus.json`,
  * derives its `policyId` (= `scriptHash`), and computes the network-aware `scriptAddress`.
  */
-export function getEnactBpmnBlueprint(
-  network: SupportedNetwork = "preprod",
-): EnactBpmnBlueprint {
+export function getEnactBpmnBlueprint(network: SupportedNetwork = "preprod"): EnactBpmnBlueprint {
   const blueprint = blueprintJson as PlutusBlueprint;
   const validator =
     blueprint.validators.find((v) => v.title === VALIDATOR_TITLE_SPEND) ??
     blueprint.validators.find((v) => v.title === VALIDATOR_TITLE_MINT);
 
   if (!validator) {
-    throw new Error(
-      `Validator "${VALIDATOR_TITLE_SPEND}" not found in onchain/plutus.json`,
-    );
+    throw new Error(`Validator "${VALIDATOR_TITLE_SPEND}" not found in onchain/plutus.json`);
   }
 
   const scriptCbor = applyCborEncoding(validator.compiledCode);
@@ -59,11 +55,7 @@ export function getEnactBpmnBlueprint(
   }
 
   const networkId = getNetworkId(network);
-  const { address: scriptAddress } = serializePlutusScript(
-    script,
-    undefined,
-    networkId,
-  );
+  const { address: scriptAddress } = serializePlutusScript(script, undefined, networkId);
 
   return {
     network,
