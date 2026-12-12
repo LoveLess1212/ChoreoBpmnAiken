@@ -8,7 +8,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["src/**", "test/**", "*.json"]
+    "includes": ["src/**", "test/**", "scripts/**", "*.json"]
   },
   "formatter": {
     "enabled": true,

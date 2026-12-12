@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "../onchain/plutus.json"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "../onchain/plutus.json"]
 }

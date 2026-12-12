@@ -10,7 +10,9 @@ export function startServer() {
   const env = loadEnv();
   const provider = createProvider({
     network: env.network,
-    blockfrostApiKey: env.blockfrostApiKey,
+    ...(env.provider ? { provider: env.provider } : {}),
+    ...(env.koiosApiKey ? { koiosApiKey: env.koiosApiKey } : {}),
+    ...(env.blockfrostApiKey ? { blockfrostApiKey: env.blockfrostApiKey } : {}),
   });
 
   const submitter =
