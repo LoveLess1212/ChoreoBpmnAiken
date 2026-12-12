@@ -4,10 +4,10 @@ import {
   serializePlutusScript,
   type PlutusScript,
 } from "@meshsdk/core";
-import blueprintJson from "../../../plutus.json" with { type: "json" };
+import blueprintJson from "../../../onchain/plutus.json" with { type: "json" };
 import type { EnactBpmnBlueprint, SupportedNetwork } from "./types.js";
 
-/** Locked proceed amount in lovelace (matches `proceed_fee` in `lib/constant/value.ak`). */
+/** Locked proceed amount in lovelace (matches `proceed_fee` in `onchain/lib/constant/value.ak`). */
 export const PROCEED_FEE = 2_000_000n;
 
 const VALIDATOR_TITLE_SPEND = "validatorv2.enact_bpmn.spend";
@@ -28,7 +28,7 @@ export function getNetworkId(network: SupportedNetwork): 0 | 1 {
 }
 
 /**
- * Extracts the compiled Plutus V3 `validatorv2.enact_bpmn` script directly from root `plutus.json`,
+ * Extracts the compiled Plutus V3 `validatorv2.enact_bpmn` script directly from `onchain/plutus.json`,
  * derives its `policyId` (= `scriptHash`), and computes the network-aware `scriptAddress`.
  */
 export function getEnactBpmnBlueprint(
@@ -41,7 +41,7 @@ export function getEnactBpmnBlueprint(
 
   if (!validator) {
     throw new Error(
-      `Validator "${VALIDATOR_TITLE_SPEND}" not found in root plutus.json`,
+      `Validator "${VALIDATOR_TITLE_SPEND}" not found in onchain/plutus.json`,
     );
   }
 

@@ -17,7 +17,7 @@ This implementation demonstrates a novel approach to:
 
 ## Smart Contract Architecture
 
-The core validator [`validatorv2.ak`](validators/validatorv2.ak) implements a state machine that manages:
+The core validator [`validatorv2.ak`](onchain/validators/validatorv2.ak) implements a state machine that manages:
 
 ### State Types
 
@@ -32,7 +32,7 @@ The core validator [`validatorv2.ak`](validators/validatorv2.ak) implements a st
 
 ### Key Features
 
-- **Workflow Validation**: Ensures proper BPMN task transitions using [`NodeState`](lib/constant/typev2.ak)
+- **Workflow Validation**: Ensures proper BPMN task transitions using [`NodeState`](onchain/lib/constant/typev2.ak)
 - **Multi-Signature Requirements**: Both buyer and seller must sign all transactions
 - **IPFS Integration**: Artifacts are stored off-chain with validated IPFS CIDs
 - **Penalty Mechanisms**: Automated compensation based on workflow outcomes
@@ -40,19 +40,21 @@ The core validator [`validatorv2.ak`](validators/validatorv2.ak) implements a st
 ## Project Structure
 
 ```
-validators/           # Smart contract validators
-├── validatorv2.ak   # Main BPMN enactment validator
-├── testval.ak       # Positive test cases
-└── testfail.ak      # Negative test cases (expected failures)
+onchain/
+├── validators/           # Smart contract validators
+│   ├── validatorv2.ak    # Main BPMN enactment validator
+│   ├── testval.ak        # Positive test cases
+│   └── testfail.ak       # Negative test cases (expected failures)
+├── lib/
+│   ├── constant/
+│   │   └── typev2.ak     # Type definitions for contract states and actions
+│   └── helper/
+│       ├── helper.ak     # Core validation functions
+│       └── test_helper.ak # Test utilities and mock data
+├── docs/                 # Generated documentation
+└── plutus.json           # Compiled Plutus V3 blueprint
 
-lib/
-├── constant/
-│   └── typev2.ak    # Type definitions for contract states and actions
-└── helper/
-    ├── helper.ak    # Core validation functions
-    └── test_helper.ak # Test utilities and mock data
-
-docs/                # Generated documentation
+offchain/                 # TypeScript/Mesh v2 off-chain SDK & backend
 ```
 
 ## Development
@@ -60,6 +62,7 @@ docs/                # Generated documentation
 ### Building
 
 ```sh
+cd onchain
 aiken build
 ```
 
@@ -67,13 +70,13 @@ aiken build
 
 The project includes comprehensive test suites demonstrating various choreography scenarios:
 
-**Positive Tests** ([`testval.ak`](validators/testval.ak)):
+**Positive Tests** ([`testval.ak`](onchain/validators/testval.ak)):
 
 - Task progression through BPMN workflows
 - Contract finalization scenarios
 - Cancellation with proper compensations
 
-**Negative Tests** ([`testfail.ak`](validators/testfail.ak)):
+**Negative Tests** ([`testfail.ak`](onchain/validators/testfail.ak)):
 
 - Missing signatures validation
 - Invalid workflow transitions
@@ -82,12 +85,14 @@ The project includes comprehensive test suites demonstrating various choreograph
 Run all tests:
 
 ```sh
+cd onchain
 aiken check
 ```
 
 Run specific test patterns:
 
 ```sh
+cd onchain
 aiken check -m enact_bpmn
 ```
 
@@ -98,6 +103,7 @@ aiken check -m enact_bpmn
 Generate HTML documentation:
 
 ```sh
+cd onchain
 aiken docs
 ```
 

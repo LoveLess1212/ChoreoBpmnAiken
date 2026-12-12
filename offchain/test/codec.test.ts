@@ -40,7 +40,7 @@ const VALID_CID_V1 =
   "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
 
 describe("blueprint.ts", () => {
-  it("loads validatorv2.enact_bpmn from root plutus.json with matching hash and addresses", () => {
+  it("loads validatorv2.enact_bpmn from onchain/plutus.json with matching hash and addresses", () => {
     const preprod = getEnactBpmnBlueprint("preprod");
     expect(preprod.policyId).toBe(EXPECTED_SCRIPT_HASH);
     expect(preprod.scriptHash).toBe(EXPECTED_SCRIPT_HASH);
